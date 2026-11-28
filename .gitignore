@@ -7,3 +7,4 @@ assets/.cache/
 # original downloads kept next to the project; copies live in assets/videos/
 /*.mp3
 /*.mp4
+models/

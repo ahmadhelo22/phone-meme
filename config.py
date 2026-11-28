@@ -1,9 +1,21 @@
 """All tunable settings in one place."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field
 from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parent
+MODELS_DIR = PROJECT_DIR / "models"  # ultralytics downloads the weights here on first run
+
+# Model sizes per hardware. With a GPU (Apple Silicon or NVIDIA CUDA) the medium phone model
+# at a high input size runs in real time and finds small, half-covered phones much better.
+# On a CPU only (a typical Windows laptop) that pair would drop to a few frames per second,
+# so smaller models keep it responsive.
+MODEL_PRESETS = {
+    "gpu": {"phone_model": "yolo11m.pt", "phone_imgsz": 960, "pose_model": "yolo11s-pose.pt"},
+    "cpu": {"phone_model": "yolo11s.pt", "phone_imgsz": 640, "pose_model": "yolo11n-pose.pt"},
+}
 
 
 @dataclass
@@ -14,10 +26,9 @@ class Config:
     frame_height: int = 720
     mirror: bool = True  # flip horizontally so the preview feels like a mirror
 
-    # Models (downloaded automatically by ultralytics on first run)
-    phone_model: str = "yolo11m.pt"  # medium model: much better on small, half-covered phones
-    phone_imgsz: int = 960  # larger input size keeps the phone big enough to detect
-    pose_model: str = "yolo11s-pose.pt"
+    # Models (downloaded automatically on first run)
+    models: str = "auto"  # "auto" picks "gpu" or "cpu" from MODEL_PRESETS for this machine
+    device: str | None = None  # None = auto ("mps", "cuda" or "cpu")
     pose_imgsz: int = 640
     phone_conf: float = 0.25  # low on purpose: the debouncer filters out one-frame noise
     count_remote_as_phone: bool = True  # YOLO often calls a hand-held phone a "remote"

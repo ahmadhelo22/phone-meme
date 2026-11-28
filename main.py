@@ -1,7 +1,8 @@
 """Phone meme: plays a meme video (with its sound) inside the camera frame while you hold your phone.
 
-Run:  .venv/bin/python main.py          (press q or Esc in the window to quit)
-      .venv/bin/python main.py --help
+Run (with the project's virtual environment active):
+      python main.py          (press q or Esc in the window to quit)
+      python main.py --help
 """
 
 from __future__ import annotations
@@ -14,8 +15,8 @@ from pathlib import Path
 import cv2
 
 from camera import Camera, CameraError
-from config import Config
-from detector import COCO_CELL_PHONE, COCO_REMOTE, Detection, PhoneHoldDetector
+from config import MODEL_PRESETS, MODELS_DIR, Config
+from detector import COCO_CELL_PHONE, COCO_REMOTE, Detection, PhoneHoldDetector, pick_device
 from media import ClipPlayer, MediaError, overlay_clip
 from state import HoldDebouncer, State
 
@@ -40,6 +41,9 @@ def parse_args(argv: list[str] | None = None) -> Config:
                    help="seconds without the phone before the video stops")
     p.add_argument("--any-phone", action="store_true",
                    help="trigger on any visible phone, even if no hand is near it")
+    p.add_argument("--models", choices=["auto", *MODEL_PRESETS], default=cfg.models,
+                   help="model size: 'gpu' (bigger, more accurate), 'cpu' (lighter, faster without "
+                        "a graphics card) or 'auto' to pick from the hardware (default)")
     p.add_argument("--no-preview", action="store_true",
                    help="hide the camera window; the video pops up in its own window instead")
     a = p.parse_args(argv)
@@ -53,7 +57,15 @@ def parse_args(argv: list[str] | None = None) -> Config:
     cfg.off_delay = a.off_delay
     cfg.require_hand = not a.any_phone
     cfg.show_preview = not a.no_preview
+    cfg.models = a.models
     return cfg
+
+
+def resolve_models(models: str, device: str) -> dict:
+    """The model preset to use: the requested one, or for 'auto' the one that fits the device."""
+    if models == "auto":
+        models = "cpu" if device == "cpu" else "gpu"
+    return MODEL_PRESETS[models]
 
 
 def draw_overlay(frame, det: Detection, state: State, fps: float, clip_frame, cfg: Config) -> None:
@@ -91,13 +103,17 @@ def run(cfg: Config) -> int:
         return 1
     print(f"{len(player.clips)} video(s): " + ", ".join(c.name for c in player.clips))
 
-    print("Loading models (the first run downloads them)...")
+    device = cfg.device or pick_device()
+    preset = resolve_models(cfg.models, device)
+    print(f"Loading models {preset['phone_model']} + {preset['pose_model']} for {device} "
+          "(the first run downloads them)...")
     classes = (COCO_CELL_PHONE, COCO_REMOTE) if cfg.count_remote_as_phone else (COCO_CELL_PHONE,)
     detector = PhoneHoldDetector(
-        phone_model=cfg.phone_model,
-        pose_model=cfg.pose_model,
-        phone_imgsz=cfg.phone_imgsz,
+        phone_model=str(MODELS_DIR / preset["phone_model"]),
+        pose_model=str(MODELS_DIR / preset["pose_model"]),
+        phone_imgsz=preset["phone_imgsz"],
         pose_imgsz=cfg.pose_imgsz,
+        device=device,
         phone_classes=classes,
         phone_conf=cfg.phone_conf,
         max_phone_area=cfg.max_phone_area,
@@ -167,4 +183,8 @@ def run(cfg: Config) -> int:
 
 
 if __name__ == "__main__":
+    # Video names may contain characters the Windows console code page can't print.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     sys.exit(run(parse_args()))

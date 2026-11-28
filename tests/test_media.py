@@ -101,3 +101,17 @@ def test_overlay_wide_clip_is_limited_by_width():
     frame = np.zeros((720, 1280, 3), np.uint8)
     x, y, w, h = overlay_clip(frame, np.zeros((100, 1000, 3), np.uint8), height_ratio=1.0)
     assert w == 1280 - 40 and x >= 0
+
+
+def test_non_ascii_video_path(tmp_path):
+    """Folder and file names with Arabic letters and spaces, common on Windows desktops."""
+    folder = tmp_path / "مشروع تجربة"
+    folder.mkdir()
+    video = folder / "قوم اقرا.mp4"
+    video.write_bytes((VIDEOS_DIR / "clip1.mp4").read_bytes())
+    clip = VideoClip(video, extract_audio(video, folder / ".cache"))
+    try:
+        assert clip.audio is not None and clip.audio.exists()
+        assert clip.frame_at(1.0) is not None
+    finally:
+        clip.close()

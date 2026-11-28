@@ -12,12 +12,32 @@ class CameraError(RuntimeError):
     pass
 
 
-PERMISSION_HINT = (
-    "Could not open the camera. On macOS, allow camera access for the app you run this from "
-    "(Terminal, iTerm, VS Code...) in System Settings > Privacy & Security > Camera, "
-    "then restart that app. Also check that no other app is using the camera "
-    "and that --camera points at the right device."
-)
+def camera_backends(platform: str | None = None) -> list[int]:
+    """OpenCV capture backends to try, best first, for this operating system.
+
+    On Windows, DirectShow opens most webcams in well under a second, while the default
+    Media Foundation backend can take 10+ seconds, so DirectShow goes first.
+    """
+    platform = platform or sys.platform
+    if platform == "darwin":
+        return [cv2.CAP_AVFOUNDATION]
+    if platform.startswith("win"):
+        return [cv2.CAP_DSHOW, cv2.CAP_MSMF, cv2.CAP_ANY]
+    return [cv2.CAP_V4L2, cv2.CAP_ANY]
+
+
+def permission_hint(platform: str | None = None) -> str:
+    platform = platform or sys.platform
+    if platform == "darwin":
+        where = ("On macOS, allow camera access for the app you run this from (Terminal, iTerm, "
+                 "VS Code...) in System Settings > Privacy & Security > Camera, then restart that app.")
+    elif platform.startswith("win"):
+        where = ("On Windows, turn on Settings > Privacy & security > Camera > "
+                 "'Let desktop apps access your camera'.")
+    else:
+        where = "On Linux, check that your user can read /dev/video* (often the 'video' group)."
+    return (f"Could not open the camera. {where} Also check that no other app is using the camera "
+            "and that --camera points at the right device.")
 
 
 class Camera:
@@ -30,11 +50,13 @@ class Camera:
         self._failures = 0
 
     def open(self) -> "Camera":
-        backend = cv2.CAP_AVFOUNDATION if sys.platform == "darwin" else cv2.CAP_ANY
-        cap = cv2.VideoCapture(self.index, backend)
-        if not cap.isOpened():
+        for backend in camera_backends():
+            cap = cv2.VideoCapture(self.index, backend)
+            if cap.isOpened():
+                break
             cap.release()
-            raise CameraError(PERMISSION_HINT)
+        else:
+            raise CameraError(permission_hint())
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
         self._cap = cap
@@ -51,7 +73,7 @@ class Camera:
         if not ok or frame is None:
             self._failures += 1
             if self._failures >= self.max_failures:
-                raise CameraError("The camera stopped delivering frames. " + PERMISSION_HINT)
+                raise CameraError("The camera stopped delivering frames. " + permission_hint())
             return None
         self._failures = 0
         return frame
